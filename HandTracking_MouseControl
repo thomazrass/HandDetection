@@ -1,0 +1,142 @@
+import cv2
+import time
+import numpy as np
+import HandTrackingModule as htm
+import subprocess
+import warnings
+warnings.filterwarnings("ignore", category=UserWarning)
+import autopy
+
+##################################
+wCam, hCam = 640, 480
+frameR = 120 # Frame Reduction
+smoothening = 5
+#################################
+
+cap = cv2.VideoCapture(0)
+cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+cap.set(3, wCam)
+cap.set(4, hCam)
+
+pTimeFPS = 0
+plocX, plocY = 0, 0
+clocX, clocY = 0, 0
+
+detector = htm.handDetector(maxHands = 1)
+wScr, hScr = autopy.screen.size()
+dragging = False
+pinchThreshold = 40
+pinky_was_up = False
+lockedX, lockedY = 0, 0
+lock_active = False
+detectionMode = False
+activationFrames = 0
+
+while True:
+    
+    # Find hand landmarks
+    success, img = cap.read()
+    img = cv2.flip(img, 1)
+    img = detector.findHands(img, draw = True)
+    lmList, bbox = detector.findPosition(img, drawLandmarks = True, drawBox = False)
+    
+    # Get tip of index and middle fingers
+    if len(lmList) != 0:  
+        x1, y1 = lmList[8][1:]
+        x2, y2 = lmList[12][1:]
+          
+        # Check which fingers are up
+        fingers = detector.fingersUp()
+        
+        if lock_active:
+            clocX, clocY = lockedX, lockedY
+            plocX, plocY = lockedX, lockedY
+            lock_active = False
+        
+        # cv2.rectangle(img, (frameR, frameR), (wCam - frameR, hCam - frameR), (255, 0, 255), 1)
+    
+        if not detectionMode:
+            if fingers[1] == 1 and sum(fingers[2:]) == 0:
+                activationFrames += 1
+                if activationFrames >= 3:
+                    detectionMode = True
+            else:
+                activationFrames = 0
+            
+        if detectionMode:
+            if fingers[1] == 0:
+                activationFrames = 0
+                detectionMode = False
+                dragging = False
+                autopy.mouse.toggle(autopy.mouse.Button.LEFT, False)
+    
+        # If only index finger : moving mode
+        if fingers[1] == 1 and detectionMode:
+            
+            # Convert Coordinates
+            sensitivity = 1.2
+
+            x3 = np.interp(x1, (frameR, wCam - frameR), (0, wScr * sensitivity))
+            y3 = np.interp(y1, (frameR, hCam - frameR), (0, hScr * sensitivity))
+
+            # Smoothen Values
+            clocX = plocX + (x3 - plocX) / smoothening
+            clocY = plocY + (y3 - plocY) / smoothening
+            plocX, plocY = clocX, clocY
+            
+                
+            clocX = max(0, min(wScr - 1, clocX))
+            clocY = max(0, min(hScr - 1, clocY))
+            
+            # Move Mouse
+            autopy.mouse.move(clocX, clocY)
+            # cv2.circle(img, (x1, y1), 15, (255, 0, 255), cv2.FILLED)
+            
+            distance, img, lineInfo = detector.findDistance(8, 12, img, draw = False)
+            
+            # Index + middle : Dragging Mode
+            drag_gesture = fingers[1] == 1  # allow drag while moving index
+
+            if drag_gesture:
+
+                # distance already computed ABOVE the loop
+                if distance < pinchThreshold:
+                    # cv2.circle(img, (lineInfo[4], lineInfo[5]), 15, (0, 255, 0), cv2.FILLED)
+
+                    if not dragging:
+                        autopy.mouse.toggle(autopy.mouse.Button.LEFT, True)
+                        dragging = True
+                        lockedX, lockedY = clocX, clocY
+                        lock_active = True
+                else:
+                    if dragging:
+                        autopy.mouse.toggle(autopy.mouse.Button.LEFT, False)
+                        dragging = False
+                        lock_active = False   # release lock here
+        
+            # Pinky Up : Cliking Mode
+            if not dragging and fingers[1] == 1:
+                if fingers[4] == 1 and not pinky_was_up:
+                    autopy.mouse.click()
+                    pinky_was_up = True
+
+                if fingers[4] == 0:
+                    pinky_was_up = False
+                
+        status_text = "DRAGGING" if dragging else "IDLE"
+
+        cv2.putText(img, status_text, (40, 100),
+                    cv2.FONT_HERSHEY_PLAIN, 2,
+                    (0, 255, 0) if dragging else (0, 0, 255), 2)
+    
+    # FPS
+    cTimeFPS = time.time()
+    fps = 1/(cTimeFPS - pTimeFPS)
+    pTimeFPS = cTimeFPS
+
+    cv2.putText(img, f'FPS: {int(fps)}', (40, 50),
+                cv2.FONT_HERSHEY_PLAIN, 2, (0, 255, 255), 2)
+    
+    # Dispaly Image
+    cv2.imshow("Image", img)
+    cv2.waitKey(1)
