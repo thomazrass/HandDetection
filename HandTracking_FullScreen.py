@@ -1,8 +1,21 @@
 """Bring both palms close, then spread horizontally to toggle macOS fullscreen."""
+import math
 import subprocess
 import time
 
 import config
+
+
+def palm_center(hand):
+    landmarks = [hand.landmark[i] for i in (0, 5, 9, 13, 17)]
+    return sum(p.x for p in landmarks) / 5, sum(p.y for p in landmarks) / 5
+
+
+def palms_close(hands, width, height):
+    # Include vertical separation so stacked hands don't arm fullscreen.
+    x1, y1 = palm_center(hands[0])
+    x2, y2 = palm_center(hands[1])
+    return math.hypot(x1 - x2, (y1 - y2) * height / width) <= config.FULLSCREEN_CLOSE
 
 
 class Spread:
@@ -13,7 +26,7 @@ class Spread:
         self.last_seen = None
         self.wide_frames = 0
 
-    def update(self, distance, now):
+    def update(self, distance, now, close=True):
         
         if distance is None or distance < config.FULLSCREEN_WIDE:
             self.wide_frames = 0
@@ -27,7 +40,7 @@ class Spread:
             self.close_since = self.armed_at = None
             return False
 
-        if distance <= config.FULLSCREEN_CLOSE:
+        if close and distance <= config.FULLSCREEN_CLOSE:
             if self.close_since is None:
                 self.close_since = now
             if now - self.close_since >= config.FULLSCREEN_HOLD:
@@ -53,18 +66,16 @@ class Spread:
 
 
 def handle_spread(detector, frame, gesture):
+    hands = detector.results.multi_hand_landmarks or []
     distance = None
-    if len(detector.results.multi_hand_landmarks or []) == 2:
-        palms = []
-        
-        for hand in range(2):
-            points, _ = detector.findPosition(frame, handNo=hand, drawLandmarks=False)
-            palms.append(sum(points[i][1] for i in (0, 5, 9, 13, 17)) / 5)
-            
-        distance = abs(palms[0] - palms[1]) / frame.shape[1]
+    close = False
+    if len(hands) == 2:
+        height, width = frame.shape[:2]
+        close = palms_close(hands, width, height)
+        distance = abs(palm_center(hands[0])[0] - palm_center(hands[1])[0])
 
     now = time.monotonic()
-    if gesture.update(distance, now):
+    if gesture.update(distance, now, close):
         subprocess.run(["osascript", "-e", 'tell application "System Events" to keystroke "f" using {control down, command down}'])
         
     status = "Bring palms close" if gesture.armed_at is None else "Spread hands"

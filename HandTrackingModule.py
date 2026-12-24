@@ -2,6 +2,18 @@ import cv2
 import mediapipe as mp
 import time
 import math
+import config
+
+def confident_fingers(points, tips):
+    """Reject ambiguous up/down poses using the same joints as fingersUp."""
+    if len(points) != 21:
+        return False
+    palm = math.dist(points[0][1:], points[9][1:])
+    return palm > 0 and all(
+        abs(points[tip][2] - points[tip - 2][2]) >= config.FINGER_MARGIN * palm
+        for tip in tips
+    )
+
 
 class handDetector():
     def __init__(self, mode = False, maxHands = 2, detectionCon = 0.5, trackCon = 0.5):
