@@ -1,2 +1,5 @@
 .hand-calibration.json
 .hand-calibration.tmp
+
+__pycache__/
+*.py[cod]

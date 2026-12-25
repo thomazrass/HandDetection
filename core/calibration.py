@@ -7,7 +7,7 @@ from statistics import median
 
 import config
 
-PROFILE = Path(__file__).with_name(".hand-calibration.json")
+PROFILE = Path(__file__).resolve().parent.parent / ".hand-calibration.json"
 
 PROMPTS = (
     "Pinch thumb and index together",
