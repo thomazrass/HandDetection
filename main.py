@@ -7,6 +7,7 @@ import HandTracking_Scroll as scrolling
 
 import config
 import calibration
+from HandTracking_VolumeControl import Volume, palm_angle
 
 
 class ModeFilter:
@@ -63,15 +64,15 @@ def select_controls(results, width, height, spread, now):
     return 1, max(range(2), key=lambda i: fullscreen.palm_center(hands[i])[0])
 
 
-def choose_mode(count, fingers, scroll_y=None):
+def choose_mode(count, fingers, scroll_y=None, angle=None):
     if count == 2:
         return "fullscreen"
     if not fingers:
         return "idle"
+    if angle is not None:
+        return "volume"
     if scroll_y is not None:
         return "scroll"
-    if fingers[2:] == [0, 0, 1]:
-        return "volume"
     if not any(fingers[2:]):
         return "mouse"
     return "idle"
@@ -86,7 +87,6 @@ def run(only=None):
         mouse = Mouse()
         
     if only in (None, "volume"):
-        from HandTracking_VolumeControl import Volume
         volume = Volume()
 
     loaded = calibration.load()
@@ -140,28 +140,25 @@ def run(only=None):
                 previous = lastReliable = time.monotonic()
                 continue
 
-            scroll_y = scrolling.scroll_position(points, height) if only is None else None
+            angle = palm_angle(points) if volume and count == 1 else None
+            scroll_y = scrolling.scroll_position(points, height) if only is None and angle is None else None
             # A bent middle finger may cross the normal up/down threshold mid-pinch.
-            right_pose = bool(mouse and count == 1 and mouse.detectionMode
-                              and mouse.right_pose(points, fingers))
-            detected = "mouse" if right_pose else only or choose_mode(count, fingers, scroll_y)
+            right_pose = bool(angle is None and mouse and count == 1 and mouse.detectionMode and mouse.right_pose(points, fingers))
+            detected = "mouse" if right_pose else only or choose_mode(count, fingers, scroll_y, angle)
             reliable = count == 2
             if count == 1:
                 # The index can bend naturally during a pinch.
                 tips = (16, 20) if right_pose else (12, 16, 20)
-                if only == "volume":
-                    tips = (20,)
-                reliable = detected == "scroll" or htm.confident_fingers(points, tips)
-                if reliable and detected in ("mouse", "volume"):
-                    minimum = config.MOUSE_MIN_PALM if detected == "mouse" else config.VOLUME_MIN_PALM
-                    reliable = math.dist(points[0][1:], points[9][1:]) >= minimum
+                reliable = detected in ("scroll", "volume") or htm.confident_fingers(points, tips)
+                if reliable and detected == "mouse":
+                    reliable = math.dist(points[0][1:], points[9][1:]) >= config.MOUSE_MIN_PALM
 
             # Expire a dropout even if the first recovered frame arrives late.
             if paused and now - lastReliable >= config.TRACKING_GRACE:
                 if mouse:
                     mouse.reset()
                 if volume:
-                    volume.previousGap = None
+                    volume.reset()
                 if modes.candidate is None:
                     modes.update("idle", 0)
             if not reliable:
@@ -180,14 +177,11 @@ def run(only=None):
             if paused:
                 if mouse:
                     mouse.pause()
-                if volume:
-                    volume.activeFrames = 0
             if mode is not None and (mode != "mouse" or not points):
                 if mouse:
                     mouse.reset()
-            if mode not in (None, "volume") and volume:
-                volume.activeFrames = 0
-                volume.previousGap = None
+            if mode != "volume" and volume:
+                volume.reset()
             if mode != "fullscreen":
                 spread.update(None, now)
 
@@ -198,7 +192,7 @@ def run(only=None):
             elif mode == "fullscreen":
                 status = fullscreen.handle_spread(detector, frame, spread)
             elif mode == "volume":
-                volume.update(frame, points, detector)
+                volume.update(frame, angle)
                 status = "Volume"
             elif mode == "scroll":
                 status = "Scroll"
@@ -224,8 +218,7 @@ def run(only=None):
                 if mouse:
                     mouse.reset()
                 if volume:
-                    volume.activeFrames = 0
-                    volume.previousGap = None
+                    volume.reset()
                 modes = ModeFilter()
                 spread = fullscreen.Spread()
                 inertia.reset()

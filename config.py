@@ -13,7 +13,7 @@ SWITCH_FRAMES = 3  # Consecutive frames before main.py changes modes
 
 TRACKING_GRACE = 0.15  # Seconds to freeze controls before clearing a lost gesture
 FINGER_MARGIN = 0.06  # Minimum tip-to-joint vertical separation in palm lengths
-CONFIRM_FRAMES = 2  # Confirm pinch presses, raised pinky and wide spreads
+CONFIRM_FRAMES = 2  # Confirm pinch presses, open palm and wide spreads
 
 # Mouse movement
 SLOW_GAIN = 0.65  # Cursor travel multiplier at or below SLOW_SPEED
@@ -56,9 +56,8 @@ SCROLL_DECAY = 0.70  # Seconds to decay to 37% speed. Zero disables inertia.
 SCROLL_STOP_SPEED = 30  # End the glide below this many pixels/second
 
 # Volume
+VOLUME_DEGREES_PER_STEP = 6  # Clockwise rotation per volume increment
 VOLUME_MIN_PALM = 30  # Camera pixels
-VOLUME_CLOSED = 0.32  # Thumb-index gap in palm lengths for 0%
-VOLUME_OPEN = 1.25  # Gap for 100%. Lower this if maximum is hard to reach.
 VOLUME_ALPHA = 0.30  # Weight of the latest measurement
 VOLUME_STEP = 5  # Percentage points, choose a divisor of 100
 VOLUME_WRITE_INTERVAL = 0.08
@@ -71,7 +70,7 @@ FULLSCREEN_HOLD = 0.2  # Hold close to arm
 FULLSCREEN_TIMEOUT = 2.5  # Time allowed to spread
 FULLSCREEN_COOLDOWN = 1.2
 
-# Calibration overrides pinch gaps, volume endpoints and mouse margins at runtime.
+# Calibration overrides mouse pinch gaps and margins at runtime.
 AUTO_CALIBRATE = True  # Show the guide on first launch of main.py
 CALIBRATION_HOLD = 0.7  # Seconds of stable samples per pose
 MOUSE_BOUNDS = None  # Calibrated left, top, right, bottom as frame fractions
