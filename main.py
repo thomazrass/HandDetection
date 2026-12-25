@@ -140,7 +140,7 @@ def run(only=None):
                 previous = lastReliable = time.monotonic()
                 continue
 
-            angle = palm_angle(points) if volume and count == 1 else None
+            angle = palm_angle(points, active=volume.active) if volume and count == 1 else None
             scroll_y = scrolling.scroll_position(points, height) if only is None and angle is None else None
             # A bent middle finger may cross the normal up/down threshold mid-pinch.
             right_pose = bool(angle is None and mouse and count == 1 and mouse.detectionMode and mouse.right_pose(points, fingers))
@@ -192,7 +192,7 @@ def run(only=None):
             elif mode == "fullscreen":
                 status = fullscreen.handle_spread(detector, frame, spread)
             elif mode == "volume":
-                volume.update(frame, angle)
+                volume.update(frame, angle, points)
                 status = "Volume"
             elif mode == "scroll":
                 status = "Scroll"

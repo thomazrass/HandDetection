@@ -56,6 +56,8 @@ SCROLL_DECAY = 0.70  # Seconds to decay to 37% speed. Zero disables inertia.
 SCROLL_STOP_SPEED = 30  # End the glide below this many pixels/second
 
 # Volume
+VOLUME_START_FINGERS = 4  # Required throughout gesture confirmation
+VOLUME_HOLD_FINGERS = 3  # Required after confirmation, including the thumb in the count
 VOLUME_DEGREES_PER_STEP = 6  # Clockwise rotation per volume increment
 VOLUME_MIN_PALM = 30  # Camera pixels
 VOLUME_ALPHA = 0.30  # Weight of the latest measurement

@@ -5,19 +5,65 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 import config
+from volume_dial import VolumeDial
 
 
-def gesture_volume(gap, previous):
-    # Snap to endpoints immediately, smooth intermediate movements.
-    if gap <= config.VOLUME_CLOSED:
-        return 0, config.VOLUME_CLOSED
-    if gap >= config.VOLUME_OPEN:
-        return 100, config.VOLUME_OPEN
-    if previous is not None:
-        gap = (1 - config.VOLUME_ALPHA) * previous + config.VOLUME_ALPHA * gap
-    fraction = (gap - config.VOLUME_CLOSED) / (config.VOLUME_OPEN - config.VOLUME_CLOSED)
-    step = config.VOLUME_STEP
-    return step * round(100 * fraction / step), gap
+def palm_angle(points, active=False):
+    """Clockwise degrees from upright, or None when the hand isn't open."""
+    if len(points) != 21:
+        return None
+    wrist = points[0][1:]
+    palm = math.dist(wrist, points[9][1:])
+    if palm < config.VOLUME_MIN_PALM:
+        return None
+
+    # Measure rotation from the palm so moving the thumb alone can't change volume.
+    x = sum(points[i][1] for i in (5, 9, 13, 17)) / 4 - wrist[0]
+    y = sum(points[i][2] for i in (5, 9, 13, 17)) / 4 - wrist[1]
+
+    # The thumb extends sideways. Check its reach away from the palm center
+    # rather than comparing its height to the other fingers.
+    center = (wrist[0] + x / 2, wrist[1] + y / 2)
+    thumb_base, thumb_joint, thumb_tip = (points[i][1:] for i in (2, 3, 4))
+    thumb_open = (
+        math.dist(thumb_tip, thumb_base) >= 0.30 * palm
+        and math.dist(center, thumb_tip) >= math.dist(center, thumb_joint) + 0.06 * palm
+        and math.dist(center, thumb_tip) >= 0.55 * palm
+    )
+
+    # Count all five digits, including the thumb.
+    extended = int(thumb_open)
+    for base in (5, 9, 13, 17):
+        knuckle, joint, tip = (points[i][1:] for i in (base, base + 1, base + 3))
+        reach = math.dist(wrist, tip)
+        if reach >= math.dist(wrist, knuckle) + 0.22 * palm and reach >= math.dist(wrist, joint):
+            extended += 1
+
+    # Hysteresis: a relaxed pose can maintain a confirmed gesture.
+    required = config.VOLUME_HOLD_FINGERS if active else config.VOLUME_START_FINGERS
+    if extended < required:
+        return None
+    return math.degrees(math.atan2(x, -y))
+
+
+class Rotation:
+    def __init__(self, angle, volume):
+        self.angle = angle
+        self.value = self.filtered = self.target = volume
+
+    def update(self, angle):
+        # Take the short path across the -180/180 degree boundary.
+        delta = (angle - self.angle + 180) % 360 - 180
+        self.angle = angle
+        step = config.VOLUME_STEP
+        self.value = max(0, min(100, self.value + delta * step / config.VOLUME_DEGREES_PER_STEP))
+        self.filtered += config.VOLUME_ALPHA * (self.value - self.filtered)
+        if self.value in (0, 100):
+            self.filtered = self.value
+        # Stay at the exact starting volume until a deliberate turn.
+        if abs(self.filtered - self.target) >= 0.65 * step or self.filtered in (0, 100):
+            self.target = step * round(self.filtered / step)
+        return self.target
 
 
 def sync_volume(target):
@@ -37,66 +83,71 @@ def sync_volume(target):
 
 class Volume:
     def __init__(self):
+        self.dial = VolumeDial()
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.pending = None
         self.systemVol = None
-        self.previousGap = None
+        self.rotation = None
         self.lastVol = 0
         self.activeFrames = 0
         self.pTimeVol = self.pTimeSys = 0
 
+    @property
+    def active(self):
+        # Confirmation depends on the gesture, independent of the macOS read.
+        return self.activeFrames >= config.CONFIRM_FRAMES
+
     def close(self):
         self.worker.shutdown()
 
-    def update(self, img, lmList, detector):
-        target = None
-        vol = self.lastVol  # fallback
+    def reset(self):
+        self.dial.center = None
+        self.activeFrames = 0
+        self.rotation = None
 
-        status = "Show hand"
-        if lmList:
-            palm = math.dist(lmList[0][1:], lmList[9][1:])
-            status = "Show palm to camera"
-            if palm >= config.VOLUME_MIN_PALM:
-                length, img, _ = detector.findDistance(4, 8, img)
-                gap = length / palm
-                vol, self.previousGap = gesture_volume(gap, self.previousGap)
-                status = f"Gap {gap:.2f} | Raise pinky"
-                self.activeFrames = self.activeFrames + 1 if detector.fingersUp()[4] else 0
-                if self.activeFrames >= config.CONFIRM_FRAMES:
-                    target = vol
-                    self.lastVol = vol
-                    status = f"Gap {gap:.2f} | Active"
-            else:
-                self.previousGap = None
-        else:
-            self.previousGap = None
-        volBar = round(400 - 2.5 * vol)
-
-        # Keep only one command in flight so old gestures never queue up.
+    def update(self, img, angle, points=None):
         now = time.monotonic()
         if self.pending is not None and self.pending.done():
             self.systemVol = self.pending.result()
             self.pending = None
 
+        target = None
+        if angle is None:
+            self.reset()
+        else:
+            self.activeFrames += 1
+
+            # Read the current Mac setting on each new gesture, including
+            # changes made with the keyboard while another mode was active.
+            if self.activeFrames == 1:
+                self.start_angle = angle
+                self.systemVol = None
+                self.pTimeSys = -math.inf
+
+            if self.active and self.systemVol is not None:
+
+                if self.rotation is None:
+                    self.rotation = Rotation(self.start_angle, self.systemVol)
+
+                target = self.rotation.update(angle)
+                self.lastVol = target
+
+        # Keep only one command in flight so old gestures never queue up.
         if self.pending is None:
+
             if target is not None and target != self.systemVol and now - self.pTimeVol >= config.VOLUME_WRITE_INTERVAL:
                 self.pending = self.worker.submit(sync_volume, target)
                 self.pTimeVol = self.pTimeSys = now
+
             elif now - self.pTimeSys >= config.VOLUME_READ_INTERVAL:
                 self.pending = self.worker.submit(sync_volume, None)
                 self.pTimeSys = now
 
-        # UI
-        cv2.putText(img, status, (40, 440), cv2.FONT_HERSHEY_PLAIN, 1.5, (0, 255, 255), 2)
-        cv2.rectangle(img, (50, 150), (85, 400), (0, 255, 0), 1)
-        cv2.rectangle(img, (50, volBar), (85, 400), (0, 255, 0), cv2.FILLED)
-
-        cv2.putText(img, f'Gesture Volume: {vol}%', (40, 100),
-                    cv2.FONT_HERSHEY_PLAIN, 2, (0, 255, 255), 2)
-
-        displayVol = '--' if self.systemVol is None else f'{self.systemVol}%'
-        cv2.putText(img, f'System Volume: {displayVol}', (40, 130),
-                    cv2.FONT_HERSHEY_PLAIN, 2, (255, 255, 0), 2)
+        if angle is not None:
+            self.dial.draw(img, points, angle, target, self.systemVol)
+        else:
+            cv2.putText(img, "Open palm toward camera", (40, 440),
+                        cv2.FONT_HERSHEY_PLAIN, 1.5, (0, 255, 255), 2)
 
 
 if __name__ == "__main__":
