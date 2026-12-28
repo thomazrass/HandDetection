@@ -1,9 +1,10 @@
 """Coordinate gesture controllers and their state across webcam frames."""
 import math
+import subprocess
 
 import config
 from controllers import fullscreen, scroll
-from controllers.volume import Volume, palm_angle
+from controllers.volume import Volume, VolumeActivation, palm_angle
 from core.gestures import ModeFilter, choose_mode, confident_fingers, ok_sign
 from ui.wheel import draw_wheel
 
@@ -25,6 +26,10 @@ class Session:
         if self.volume:
             self.volume.reset()
         self.modes = ModeFilter()
+        self.volume_activation = VolumeActivation()
+        self.wheel_anchor = None
+        self.wheel_sector = None
+        self.release_frames = 0
         self.spread = fullscreen.Spread()
         self.inertia = scroll.InertialScroll()
         self.last_reliable = now
@@ -57,12 +62,15 @@ class Session:
                 self.last_reliable = now
 
         self.paused = mode is None
+        if self.modes.active != "wheel" or (count and detected != "wheel"):
+            self.wheel_anchor = None
         if self.mouse:
             if self.paused:
                 self.mouse.pause()
             elif mode != "mouse":
                 self.mouse.reset()
         if self.volume and mode != "volume":
+            self.volume_activation.reset()
             self.volume.reset()
         if mode != "fullscreen":
             self.spread.update(None, now)
@@ -86,11 +94,41 @@ class Session:
         if self.only is None and count == 1 and ok_sign(points, self.modes.active == "wheel"):
             self.inertia.reset()
             mode = self.resolve_mode("wheel", count, True, now)
+
             if mode == "wheel":
-                draw_wheel(frame, points)
-                return "Wheel"
+                pinch = (
+                    round((points[4][1] + points[8][1]) / 2),
+                    round((points[4][2] + points[8][2]) / 2),
+                )
+                if self.wheel_anchor is None:
+                    self.wheel_anchor = pinch
+                self.release_frames = 0
+                self.wheel_sector = draw_wheel(frame, self.wheel_anchor, pinch)
+                if self.wheel_sector is None:
+                    return "Wheel"
+                return f"Wheel - {config.WHEEL_APPS[self.wheel_sector]}"
+
             return "OK"
 
+        # Opening the fingers shifts their midpoint. Confirm the last visible highlight.
+        if (self.wheel_sector is not None and count == 1
+                and now - self.last_reliable < config.TRACKING_GRACE
+                and ok_sign(points, released=True)):
+            app = config.WHEEL_APPS[self.wheel_sector]
+            self.release_frames += 1
+            if self.release_frames < config.CONFIRM_FRAMES:
+                return f"Release - {app}"
+            self.wheel_sector = None
+            self.release_frames = 0
+            self.resolve_mode("idle", 0, True, now)
+            try:
+                subprocess.Popen(["/usr/bin/open", "-a", app])
+            except OSError:
+                return f"Cannot open {app}"
+            return f"Opening {app}"
+
+        self.wheel_sector = None
+        self.release_frames = 0
         angle = palm_angle(points, active=self.volume.active) if self.volume and count == 1 else None
         y = scroll.scroll_position(points, height) if self.send_scroll and angle is None else None
         right_pose = bool(angle is None and self.mouse and count == 1
@@ -111,8 +149,17 @@ class Session:
         elif mode == "fullscreen":
             status = fullscreen.handle_spread(detector, frame, self.spread)
         elif mode == "volume":
-            self.volume.update(frame, angle, points)
-            status = "Volume"
+            if self.volume_activation.update(angle, now):
+                self.volume.update(frame, angle, points)
+                status = "Volume"
+            else:
+                self.volume.reset()
+                if self.volume_activation.ready:
+                    status = "Turn wrist for volume"
+                elif self.only == "volume":
+                    status = "Hold open palm steady"
+                else:
+                    status = "Idle"
         elif mode == "mouse":
             status = "Mouse " + self.mouse.update(points, fingers, width, height)
         else:

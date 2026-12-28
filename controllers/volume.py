@@ -46,6 +46,45 @@ def palm_angle(points, active=False):
     return math.degrees(math.atan2(x, -y))
 
 
+class VolumeActivation:
+    """Require a steady palm followed by a deliberate turn before showing the dial."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.last_seen = None
+        self.ready = False
+        self.engaged = False
+
+    def update(self, angle, now):
+        
+        if angle is None:
+            self.reset()
+            return False
+        
+        if self.last_seen is None or now - self.last_seen >= config.TRACKING_GRACE:
+            self.reset()
+            self.reference = angle
+            self.since = now
+        
+        self.last_seen = now
+        turn = abs((angle - self.reference + 180) % 360 - 180)
+        
+        if not self.ready:
+            if turn > config.VOLUME_STILL_DEGREES:
+                self.reference = angle
+                self.since = now
+            elif now - self.since >= config.VOLUME_ARM_HOLD:
+                self.ready = True
+                self.reference = angle
+        
+        elif turn >= config.VOLUME_ARM_DEGREES:
+            self.engaged = True
+            
+        return self.engaged
+
+
 class Rotation:
     def __init__(self, angle, volume):
         self.angle = angle

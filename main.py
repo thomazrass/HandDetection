@@ -11,6 +11,7 @@ from core import calibration
 from core.gestures import select_controls
 from core.tracking import handDetector
 from ui import preview
+from ui.app_icons import app_icon
 
 MODES = ("mouse", "volume", "scroll", "fullscreen", "tracking")
 
@@ -18,6 +19,10 @@ MODES = ("mouse", "volume", "scroll", "fullscreen", "tracking")
 def run(only=None):
     if only is not None and only not in MODES:
         raise ValueError(f"Unknown mode: {only}")
+
+    if only is None:
+        for app in config.WHEEL_APPS:
+            app_icon(app)
 
     calibratable = only in (None, "mouse", "volume")
     loaded = calibratable and calibration.load()

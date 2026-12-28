@@ -15,14 +15,15 @@ def confident_fingers(points, tips):
     )
 
 
-def ok_sign(points, active=False):
-    """Thumb and index touching, with the other three fingers extended."""
+def ok_sign(points, active=False, *, released=False):
+    """Check the wheel pinch or its release with the other three fingers extended."""
     if len(points) != 21:
         return False
     wrist = points[0][1:]
     palm = math.dist(wrist, points[9][1:])
-    threshold = config.PINCH_RELEASE if active else config.PINCH_PRESS
-    if palm < config.MOUSE_MIN_PALM or math.dist(points[4][1:], points[8][1:]) > threshold * palm:
+    threshold = config.PINCH_RELEASE if active or released else config.PINCH_PRESS
+    opened = math.dist(points[4][1:], points[8][1:]) > threshold * palm
+    if palm < config.MOUSE_MIN_PALM or opened != released:
         return False
 
     for base in (9, 13, 17):

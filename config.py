@@ -15,6 +15,10 @@ TRACKING_GRACE = 0.15  # Seconds to freeze controls before clearing a lost gestu
 FINGER_MARGIN = 0.06  # Minimum tip-to-joint vertical separation in palm lengths
 CONFIRM_FRAMES = 2  # Confirm pinch presses, open palm and wide spreads
 
+# Wheel applications clockwise from 12 o'clock (six macOS app names).
+WHEEL_APPS = ("Microsoft Edge", "Visual Studio Code", "Spotify",
+              "Finder", "WhatsApp", "Activity Monitor")
+
 # Mouse movement
 SLOW_GAIN = 0.65  # Cursor travel multiplier at or below SLOW_SPEED
 FAST_GAIN = 1.45  # Cursor travel multiplier at or above FAST_SPEED
@@ -56,6 +60,9 @@ SCROLL_DECAY = 0.70  # Seconds to decay to 37% speed. Zero disables inertia.
 SCROLL_STOP_SPEED = 30  # End the glide below this many pixels/second
 
 # Volume
+VOLUME_ARM_HOLD = 0.35  # Seconds to hold the open palm steady
+VOLUME_STILL_DEGREES = 6  # Maximum rotation during the hold
+VOLUME_ARM_DEGREES = 15  # Turn either way after the hold to reveal the dial
 VOLUME_START_FINGERS = 4  # Required throughout gesture confirmation
 VOLUME_HOLD_FINGERS = 3  # Required after confirmation, including the thumb in the count
 VOLUME_DEGREES_PER_STEP = 6  # Clockwise rotation per volume increment
