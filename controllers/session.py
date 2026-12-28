@@ -6,7 +6,7 @@ import config
 from controllers import fullscreen, scroll
 from controllers.volume import Volume, VolumeActivation, palm_angle
 from core.gestures import ModeFilter, choose_mode, confident_fingers, ok_sign
-from ui.wheel import draw_wheel
+from ui.wheel import draw_wheel, geometry
 
 
 class Session:
@@ -25,6 +25,7 @@ class Session:
             self.mouse.reset()
         if self.volume:
             self.volume.reset()
+        self.overlay = None
         self.modes = ModeFilter()
         self.volume_activation = VolumeActivation()
         self.wheel_anchor = None
@@ -77,6 +78,7 @@ class Session:
         return mode
 
     def update(self, frame, detector, count, points, fingers, now):
+        self.overlay = None
         height, width = frame.shape[:2]
         if self.only == "tracking":
             if points:
@@ -104,6 +106,10 @@ class Session:
                     self.wheel_anchor = pinch
                 self.release_frames = 0
                 self.wheel_sector = draw_wheel(frame, self.wheel_anchor, pinch)
+                (cx, cy), radius = geometry(frame, self.wheel_anchor)
+                self.overlay = dict(x=cx/width, y=cy/height, apps=config.WHEEL_APPS,
+                                    selected=self.wheel_sector, dx=(pinch[0]-cx)/radius,
+                                    dy=(pinch[1]-cy)/radius)
                 if self.wheel_sector is None:
                     return "Wheel"
                 return f"Wheel - {config.WHEEL_APPS[self.wheel_sector]}"
@@ -150,7 +156,7 @@ class Session:
             status = fullscreen.handle_spread(detector, frame, self.spread)
         elif mode == "volume":
             if self.volume_activation.update(angle, now):
-                self.volume.update(frame, angle, points)
+                self.overlay = self.volume.update(frame, angle, points)
                 status = "Volume"
             else:
                 self.volume.reset()

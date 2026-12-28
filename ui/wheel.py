@@ -19,13 +19,17 @@ def sector_at(pinch, center, inner, outer):
     return int(angle // 60) if angle % 60 <= 56 else None
 
 
-def draw_wheel(frame, anchor, pinch):
+def geometry(frame, anchor):
     height, width = frame.shape[:2]
     radius = max(1, round(min(width, height) * 0.17))
     x, y = anchor
     center = (max(radius, min(width - radius, x)),
               max(radius, min(height - radius, y)))
 
+    return center, radius
+
+def draw_wheel(frame, anchor, pinch):
+    center, radius = geometry(frame, anchor)
     # Keep the center transparent.
     cx, cy = center
     roi = frame[cy-radius:cy+radius, cx-radius:cx+radius]

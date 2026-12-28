@@ -2,6 +2,10 @@
 All times are in seconds unless labeled as frames.
 """
 
+# Combined mode starts the macOS menu and overlay. Toggle the preview in its menu.
+DESKTOP_OVERLAY = True
+SHOW_WEBCAM = True
+
 # Camera and hand tracking
 CAMERA_INDEX = 0
 CAMERA_WIDTH = 640

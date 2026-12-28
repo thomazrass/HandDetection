@@ -184,6 +184,9 @@ class Volume:
 
         if angle is not None:
             self.dial.draw(img, points, angle, target, self.systemVol)
+            x, y = self.dial.center
+            return dict(x=x/img.shape[1], y=y/img.shape[0], angle=angle,
+                        level=target if target is not None else self.systemVol)
         else:
             cv2.putText(img, "Open palm toward camera", (40, 440),
                         cv2.FONT_HERSHEY_PLAIN, 1.5, (0, 255, 255), 2)
